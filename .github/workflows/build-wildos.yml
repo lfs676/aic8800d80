@@ -1,0 +1,59 @@
+
+name: Build AIC8800 for WildOS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie-slim
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          echo "deb http://deb.debian.org/debian trixie-backports main" \
+            > /etc/apt/sources.list.d/backports.list
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            git make gcc bc bison flex libssl-dev libelf-dev \
+            kmod ca-certificates \
+            linux-headers-7.3.8+deb13-amd64
+
+      - name: Download driver source
+        uses: actions/checkout@v4
+
+      - name: Compile driver
+        run: |
+          KVER="7.3.8+deb13-amd64"
+          KDIR="/usr/src/linux-headers-${KVER}"
+
+          test -f "$KDIR/Makefile"
+          make -C drivers/aic8800 clean KVER="$KVER" KDIR="$KDIR"
+          make -C drivers/aic8800 modules KVER="$KVER" KDIR="$KDIR"
+
+      - name: Prepare package
+        run: |
+          mkdir -p package/modules package/firmware
+
+          cp drivers/aic8800/aic_load_fw/aic_load_fw.ko package/modules/
+          cp drivers/aic8800/aic8800_fdrv/aic8800_fdrv.ko package/modules/
+          cp drivers/aic8800/aic_zlp_quirk/aic_zlp_quirk.ko package/modules/
+
+          cp -a fw/aic8800* package/firmware/
+          cp aic.rules package/
+
+          echo "Kernel: 7.3.8+deb13-amd64" > package/BUILD-INFO.txt
+          echo "Source: RicknotDev/aic8800d80" >> package/BUILD-INFO.txt
+
+          cd package
+          tar -czf ../aic8800-wildos-7.3.8.tar.gz .
+
+      - name: Upload compiled driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: aic8800-wildos-7.3.8
+          path: aic8800-wildos-7.3.8.tar.gz
+          if-no-files-found: error
